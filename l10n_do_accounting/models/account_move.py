@@ -1,5 +1,5 @@
 import re
-from werkzeug import urls
+from urllib.parse import quote_plus
 
 from odoo import models, fields, api, _
 from odoo.osv import expression
@@ -189,15 +189,12 @@ class AccountMove(models.Model):
             )
         return super()._auto_init()
 
-    @api.model
-    def _name_search(self, name, domain=None, operator='ilike', limit=None, order=None):
-        if name:
-            domain = expression.AND([[
-                "|",
-                ("name", operator, name),
-                ("l10n_do_fiscal_number", operator, name),
-            ], domain])
-        return super()._name_search(name, domain, operator, limit, order)
+    def _search_display_name(self, operator, value):
+        domain = super()._search_display_name(operator, value)
+        if value and operator in ('=', 'ilike', 'like', '=ilike', '=like', '!=', 'not ilike', 'not like'):
+            fiscal_domain = [("l10n_do_fiscal_number", operator, value)]
+            domain = expression.OR([domain, fiscal_domain])
+        return domain
 
     def _l10n_do_is_new_expiration_date(self):
         self.ensure_one()
@@ -383,7 +380,7 @@ class AccountMove(models.Model):
             )
             qr_string += "CodigoSeguridad=%s" % security_code
 
-            invoice.l10n_do_electronic_stamp = urls.url_quote_plus(qr_string, safe="%")
+            invoice.l10n_do_electronic_stamp = quote_plus(qr_string, safe="%")
 
         (self - l10n_do_ecf_invoice).l10n_do_electronic_stamp = False
 
@@ -717,7 +714,7 @@ class AccountMove(models.Model):
 
         if self.l10n_latam_use_documents and self.country_code == "DO":
             where_string = where_string.replace(
-                "AND sequence_prefix !~ %(anti_regex)s ", ""
+                " AND sequence_prefix !~ %(anti_regex)s ", " "
             )
         if self._context.get("is_l10n_do_seq", False):
             where_string = where_string.replace("journal_id = %(journal_id)s AND", "")
@@ -770,9 +767,9 @@ class AccountMove(models.Model):
                 _("%s is not a stored field", self._l10n_do_sequence_field)
             )
         where_string, param = self._get_last_sequence_domain(relaxed)
-        if self.id or self.id.origin:
+        if self._origin.id:
             where_string += " AND id != %(id)s "
-            param["id"] = self.id or self.id.origin
+            param["id"] = self._origin.id
 
         query = """
             UPDATE {table} SET write_date = write_date WHERE id = (
